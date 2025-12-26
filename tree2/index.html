@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Particle Christmas Tree - Gesture Controlled</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Cinzel', serif;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 40px;
+            right: 40px;
+            text-align: left;
+            color: #ffffff;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #title {
+            font-size: 42px;
+            letter-spacing: 4px;
+            font-weight: 700;
+            text-transform: uppercase;
+            margin: 0;
+            text-shadow: 0 0 15px rgba(255, 255, 255, 0.5);
+        }
+        #subtitle {
+            font-size: 14px;
+            letter-spacing: 1px;
+            opacity: 0.7;
+            margin-top: 5px;
+            text-transform: lowercase;
+        }
+        #control-photo {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 100;
+            pointer-events: auto;
+        }
+        #control-love {
+            position: absolute;
+            top: 40px;
+            right: 0px;
+            z-index: 100;
+            pointer-events: auto;
+        }
+        .magic-btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 10px 30px;
+            font-family: 'Cinzel', serif;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            cursor: pointer;
+            border-radius: 20px;
+            transition: all 0.3s;
+            backdrop-filter: blur(5px);
+        }
+        .magic-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.5);
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+        }
+        #file-input { display: none; }
+
+        #video-container {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 80px;
+            height: 60px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            overflow: hidden;
+            transform: scaleX(-1);
+            z-index: 5;
+            background: #000;
+            opacity: 0.5;
+        }
+
+
+
+        canvas {
+            display: block;
+        }
+        #loading {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            font-size: 24px;
+            z-index: 100;
+        }
+        /* 引导弹窗样式 */
+        #guide-modal {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 320px;
+            background: rgba(0, 0, 0, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 20px;
+            padding: 25px;
+            color: white;
+            z-index: 2000;
+            text-align: center;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 0 30px rgba(255, 255, 255, 0.1);
+        }
+        .guide-item {
+            margin: 15px 0;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            font-size: 15px;
+            letter-spacing: 1px;
+        }
+        .guide-icon {
+            font-size: 24px;
+            margin-right: 15px;
+            width: 40px;
+            text-align: center;
+        }
+        #close-guide {
+            margin-top: 20px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">initializing magic...</div>
+
+    <!-- 操作引导提示框 -->
+    <div id="guide-modal">
+        <h3 style="margin-top: 0; color: #fff;">魔法手势指引</h3>
+        <div class="guide-item">
+            <span class="guide-icon">🖐️</span>
+            <span>五指张开：圣诞树飞散</span>
+        </div>
+        <div class="guide-item">
+            <span class="guide-icon">✊</span>
+            <span>五指握拳：圣诞树聚合</span>
+        </div>
+        <div class="guide-item">
+            <span class="guide-icon">👌</span>
+            <span>双指捏合：放大欣赏照片</span>
+        </div>
+        <button id="close-guide" class="magic-btn">我明白啦！</button>
+    </div>
+
+    <div id="ui-overlay">
+        <div id="title">MERRY CHRISTMAS!!</div>
+    </div>
+    <div id="control-photo">
+        <button id="photo-upload-btn" class="magic-btn">添加照片点这里！</button>
+    </div>
+    <div id="control-love">
+        <button id="secret-btn" class="magic-btn">请输入我们的专属暗号~</button>
+    </div>
+    <input type="file" id="file-input" accept="image/*" multiple>
+
+
+    <div id="video-container">
+        <video id="input-video" playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+    <script>
+        // --- 全局变量 ---
+        let scene, camera, renderer;
+        let treeParticles, snowParticles, star, fireworks = [];
+        let ribbon, groundCircles = [];
+        let treePositions = [], treeTargetPositions = [];
+        let gestureState = 'normal';
+        let photoMeshes = [];
+        let photoTargets = [];
+        let heartParticles = [];
+        let activePhoto = null;
+        let pinchCooldown = 0;
+        
+        const PARTICLE_COUNT = 4000;
+        const SNOW_COUNT = 1500;
+        const MAX_PHOTOS = 20;
+
+
+        
+        // --- 初始化场景 ---
+        function initScene() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 15;
+            camera.position.y = 5;
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.body.appendChild(renderer.domElement);
+
+            // 环境光
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            createSnow();
+            createTree();
+            createStar();
+            createDecorations();
+
+            
+            window.addEventListener('resize', onWindowResize, false);
+            
+            // 照片上传逻辑
+            const uploadBtn = document.getElementById('photo-upload-btn');
+            const fileInput = document.getElementById('file-input');
+            
+            uploadBtn.onclick = () => fileInput.click();
+            fileInput.onchange = (e) => {
+                const files = Array.from(e.target.files).slice(0, MAX_PHOTOS);
+                files.forEach((file, index) => {
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        addPhotoToTree(event.target.result, index);
+                    };
+                    reader.readAsDataURL(file);
+                });
+            };
+
+            // 暗号验证逻辑
+            const secretBtn = document.getElementById('secret-btn');
+            secretBtn.onclick = () => {
+                const code = prompt('请输入我们的专属暗号~');
+                if (code === '爱嘉欣') {
+                    localStorage.setItem('authenticated', 'true'); // 保存验证状态
+                    window.location.href = 'index copy.html';
+                } else if (code !== null) {
+                    alert('暗号不对哦，再想想~');
+                }
+            };
+
+            // 引导框关闭逻辑
+            const guideModal = document.getElementById('guide-modal');
+            const closeGuide = document.getElementById('close-guide');
+            closeGuide.onclick = () => {
+                guideModal.style.display = 'none';
+            };
+
+
+            animate();
+
+            
+            document.getElementById('loading').style.display = 'none';
+        }
+
+        // --- 创建雪花 ---
+        function createSnow() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = [];
+            const velocities = [];
+            
+            for (let i = 0; i < SNOW_COUNT; i++) {
+                positions.push(
+                    (Math.random() - 0.5) * 40,
+                    Math.random() * 40 - 10,
+                    (Math.random() - 0.5) * 40
+                );
+                velocities.push(Math.random() * 0.05 + 0.02);
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            
+            const material = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 0.4, // 增大雪花尺寸
+                transparent: true,
+                opacity: 0.6,
+                map: createCircleTexture(),
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            
+            snowParticles = new THREE.Points(geometry, material);
+            snowParticles.userData.velocities = velocities;
+            scene.add(snowParticles);
+        }
+
+        // --- 圣诞树主体：银白色璀璨粒子 ---
+        function createTree() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = [];
+            const sizes = [];
+            
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                const ratio = i / PARTICLE_COUNT;
+                const height = ratio * 12; 
+                const radius = (1.2 - ratio) * 4.5; 
+                const angle = i * 0.5; 
+                
+                const x = Math.cos(angle) * radius + (Math.random() - 0.5) * 0.3;
+                const y = height - 2;
+                const z = Math.sin(angle) * radius + (Math.random() - 0.5) * 0.3;
+                
+                positions.push(x, y, z);
+                treeTargetPositions.push(x, y, z);
+                treePositions.push(x, y, z);
+                sizes.push(Math.random() * 0.3 + 0.15); // 增大基础尺寸
+            }
+            
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
+            
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    time: { value: 0 },
+                },
+                vertexShader: `
+                    attribute float size;
+                    attribute vec3 color;
+                    varying vec3 vColor;
+                    varying float vTwinkle;
+                    uniform float time;
+                    void main() {
+                        vColor = color;
+                        // 添加随机闪烁感
+                        vTwinkle = sin(time * 3.0 + position.y * 2.0 + position.x * 5.0) * 0.5 + 0.5;
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        gl_PointSize = size * (450.0 / -mvPosition.z); // 增加尺寸衰减系数
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vTwinkle;
+                    void main() {
+                        float dist = length(gl_PointCoord - vec2(0.5, 0.5));
+                        if (dist > 0.5) discard;
+                        
+                        // 创造更亮的核心
+                        float brightness = pow(1.0 - dist * 2.0, 2.0);
+                        float alpha = brightness * (0.8 + vTwinkle * 0.2);
+                        
+                        // 叠加白色核心增强亮度
+                        vec3 finalColor = vColor + vec3(0.5) * brightness;
+                        gl_FragColor = vec4(finalColor, alpha);
+                    }
+                `,
+
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            
+            const colors = [];
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                // 银白/冷白为主，极少量暖白
+                colors.push(0.95, 0.95, 1.0); // 纯银白
+            }
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+            
+            treeParticles = new THREE.Points(geometry, material);
+            scene.add(treeParticles);
+
+            // --- 螺旋光带 (剪刀手触发) ---
+            // Removed vsign spiral logic
+        }
+
+        // --- 装饰元素：丝带与地面光效 ---
+        function createDecorations() {
+            // 绕树丝带
+            const ribbonCurve = new THREE.CatmullRomCurve3([]);
+            for (let i = 0; i < 50; i++) {
+                const r = i / 50;
+                const angle = r * Math.PI * 8;
+                const radius = (1.2 - r) * 4.8;
+                ribbonCurve.points.push(new THREE.Vector3(
+                    Math.cos(angle) * radius,
+                    r * 12 - 2,
+                    Math.sin(angle) * radius
+                ));
+            }
+            const ribbonGeo = new THREE.TubeGeometry(ribbonCurve, 100, 0.05, 8, false);
+            const ribbonMat = new THREE.MeshBasicMaterial({ 
+                color: 0xffffff, 
+                transparent: true, 
+                opacity: 0.3,
+                blending: THREE.AdditiveBlending 
+            });
+            ribbon = new THREE.Mesh(ribbonGeo, ribbonMat);
+            scene.add(ribbon);
+
+            // 地面光圈
+            for (let i = 0; i < 3; i++) {
+                const geo = new THREE.RingGeometry(5 + i * 2, 5.1 + i * 2, 64);
+                const mat = new THREE.MeshBasicMaterial({ 
+                    color: 0xffffff, 
+                    transparent: true, 
+                    opacity: 0.1, 
+                    side: THREE.DoubleSide,
+                    blending: THREE.AdditiveBlending
+                });
+                const circle = new THREE.Mesh(geo, mat);
+                circle.rotation.x = Math.PI / 2;
+                circle.position.y = -2.1;
+                scene.add(circle);
+                groundCircles.push(circle);
+            }
+        }
+
+
+
+        // --- 创建顶星 ---
+        function createStar() {
+            const starGeo = new THREE.SphereGeometry(0.5, 32, 32);
+            const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            star = new THREE.Mesh(starGeo, starMat);
+            star.position.set(0, 10, 0);
+            
+            // 增强十字光芒
+            const spriteMat = new THREE.SpriteMaterial({
+                map: createCircleTexture(),
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending
+            });
+            const glow = new THREE.Sprite(spriteMat);
+            glow.scale.set(4, 4, 1);
+            star.add(glow);
+
+            const rayMat = new THREE.SpriteMaterial({
+                map: createCircleTexture(),
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.5,
+                blending: THREE.AdditiveBlending
+            });
+            const hRay = new THREE.Sprite(rayMat);
+            hRay.scale.set(8, 0.5, 1);
+            star.add(hRay);
+            const vRay = new THREE.Sprite(rayMat);
+            vRay.scale.set(0.5, 8, 1);
+            star.add(vRay);
+            
+            scene.add(star);
+        }
+
+
+        // --- 辅助：创建圆形纹理 ---
+        function createCircleTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            gradient.addColorStop(0, 'rgba(255,255,255,1)');
+            gradient.addColorStop(0.2, 'rgba(255,255,255,0.8)');
+            gradient.addColorStop(0.5, 'rgba(255,255,255,0.2)');
+            gradient.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 64, 64);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            return texture;
+        }
+
+        // --- 烟花效果 ---
+        function spawnFirework() {
+            const x = (Math.random() - 0.5) * 30; // 更宽的范围
+            const y = 8 + Math.random() * 10;
+            const z = (Math.random() - 0.5) * 15;
+            
+            // 随机色彩：红黄蓝绿紫
+            const colors = [0xff0000, 0xffff00, 0x0000ff, 0x00ff00, 0x800080];
+            const color = colors[Math.floor(Math.random() * colors.length)];
+            
+            const count = 150; // 更多粒子
+            const geo = new THREE.BufferGeometry();
+            const pos = [];
+            const vel = [];
+            
+            for(let i=0; i<count; i++) {
+                pos.push(x, y, z);
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.random() * Math.PI;
+                const speed = Math.random() * 0.4 + 0.2; // 爆裂更快
+                vel.push(
+                    Math.sin(phi) * Math.cos(theta) * speed,
+                    Math.sin(phi) * Math.sin(theta) * speed,
+                    Math.cos(phi) * speed
+                );
+            }
+            
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            const mat = new THREE.PointsMaterial({
+                size: 0.2,
+                color: color,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            
+            const fw = new THREE.Points(geo, mat);
+            fw.userData = { vel, life: 1.0 };
+            scene.add(fw);
+            fireworks.push(fw);
+        }
+
+
+        function addPhotoToTree(src, index) {
+            const loader = new THREE.TextureLoader();
+            loader.load(src, (texture) => {
+                if (photoMeshes[index]) {
+                    scene.remove(photoMeshes[index]);
+                }
+
+                const geometry = new THREE.PlaneGeometry(1.4, 1.4);
+                const material = new THREE.MeshBasicMaterial({ 
+                    map: texture, 
+                    side: THREE.DoubleSide,
+                    transparent: true
+                });
+                const mesh = new THREE.Mesh(geometry, material);
+
+                // 添加白色边框效果
+                const borderGeo = new THREE.PlaneGeometry(1.5, 1.5);
+                const borderMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.8 });
+                const border = new THREE.Mesh(borderGeo, borderMat);
+                border.position.z = -0.01;
+                mesh.add(border);
+
+
+                // 随机分布在树体上
+                const ratio = Math.random();
+                const height = ratio * 10;
+                const radius = (1 - ratio) * 4.5;
+                const angle = Math.random() * Math.PI * 2;
+                
+                const x = Math.cos(angle) * radius;
+                const y = height - 2;
+                const z = Math.sin(angle) * radius;
+
+                mesh.position.set(x, y, z);
+                mesh.lookAt(0, y, 0); // 朝向树干中心
+                
+                photoTargets[index] = { x, y, z, rotation: mesh.rotation.clone() };
+                photoMeshes[index] = mesh;
+                scene.add(mesh);
+            });
+        }
+
+        // --- 动画循环 ---
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const time = Date.now() * 0.001;
+            if (pinchCooldown > 0) pinchCooldown--;
+
+            // 雪花飘落
+            const snowPos = snowParticles.geometry.attributes.position.array;
+            const snowVels = snowParticles.userData.velocities;
+            for (let i = 0; i < SNOW_COUNT; i++) {
+                snowPos[i * 3 + 1] -= snowVels[i];
+                if (snowPos[i * 3 + 1] < -10) snowPos[i * 3 + 1] = 30;
+                snowPos[i * 3] += Math.sin(time + i) * 0.02;
+            }
+            snowParticles.geometry.attributes.position.needsUpdate = true;
+
+            // 树粒子逻辑
+            const treePos = treeParticles.geometry.attributes.position.array;
+            treeParticles.material.uniforms.time.value = time;
+
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                const ix = i * 3;
+                const iy = i * 3 + 1;
+                const iz = i * 3 + 2;
+
+                if (gestureState === 'explode') {
+                    // 爆散：向外扩散并带一点向上的力
+                    treePos[ix] *= 1.08;
+                    treePos[iy] = (treePos[iy] - 3) * 1.08 + 3.1;
+                    treePos[iz] *= 1.08;
+                } else if (gestureState === 'reconstruct') {
+                    // 重组：快速平滑回位
+                    treePos[ix] += (treeTargetPositions[ix] - treePos[ix]) * 0.2;
+                    treePos[iy] += (treeTargetPositions[iy] - treePos[iy]) * 0.2;
+                    treePos[iz] += (treeTargetPositions[iz] - treePos[iz]) * 0.2;
+                } else {
+                    // 正常：维持形状并有轻微呼吸感
+                    const wave = Math.sin(time * 2 + i * 0.1) * 0.03;
+                    treePos[ix] = treeTargetPositions[ix] + wave;
+                    treePos[iz] = treeTargetPositions[iz] + wave;
+                    // 整体旋转
+                    const angle = 0.005;
+                    const x = treePos[ix];
+                    const z = treePos[iz];
+                    treePos[ix] = x * Math.cos(angle) - z * Math.sin(angle);
+                    treePos[iz] = x * Math.sin(angle) + z * Math.cos(angle);
+                }
+            }
+            treeParticles.geometry.attributes.position.needsUpdate = true;
+            
+            // 照片逻辑
+            photoMeshes.forEach((mesh, i) => {
+                if (!mesh) return;
+                const target = photoTargets[i];
+
+                // 统一旋转目标锚点
+                const rotAngle = 0.005;
+                const tx = target.x;
+                const tz = target.z;
+                target.x = tx * Math.cos(rotAngle) - tz * Math.sin(rotAngle);
+                target.z = tx * Math.sin(rotAngle) + tz * Math.cos(rotAngle);
+                
+                // 如果是当前被捏合放大的照片
+                if (mesh === activePhoto) {
+                    mesh.scale.lerp(new THREE.Vector3(5, 5, 1), 0.1);
+                    mesh.position.lerp(new THREE.Vector3(0, 3, 5), 0.1);
+                    // 停止旋转并平滑转向用户（正面朝向摄像机）
+                    mesh.rotation.x += (0 - mesh.rotation.x) * 0.1;
+                    mesh.rotation.y += (0 - mesh.rotation.y) * 0.1;
+                    mesh.rotation.z += (0 - mesh.rotation.z) * 0.1;
+                    return;
+                }
+
+                mesh.scale.lerp(new THREE.Vector3(1, 1, 1), 0.1);
+
+                if (gestureState === 'explode') {
+                    // 照片飞出并悬浮：限制最大扩散距离
+                    const dist = mesh.position.length();
+                    if (dist < 15) {
+                        mesh.position.x *= 1.04;
+                        mesh.position.y = (mesh.position.y - 3) * 1.04 + 3.02;
+                        mesh.position.z *= 1.04;
+                    }
+                    mesh.rotation.x += 0.02;
+                    mesh.rotation.y += 0.02;
+
+                } else if (gestureState === 'reconstruct') {
+                    // 照片重组
+                    mesh.position.lerp(new THREE.Vector3(target.x, target.y, target.z), 0.15);
+                    mesh.rotation.x += (target.rotation.x - mesh.rotation.x) * 0.15;
+                    mesh.rotation.y += (target.rotation.y - mesh.rotation.y) * 0.15;
+                    mesh.rotation.z += (target.rotation.z - mesh.rotation.z) * 0.15;
+                } else {
+                    // 正常状态：平滑跟随旋转的锚点
+                    mesh.position.lerp(new THREE.Vector3(target.x, target.y, target.z), 0.1);
+                    mesh.lookAt(0, mesh.position.y, 0);
+                    target.rotation.copy(mesh.rotation);
+                }
+            });
+
+
+            // 爱心粒子逻辑
+            for (let i = heartParticles.length - 1; i >= 0; i--) {
+                const heart = heartParticles[i];
+                heart.position.add(heart.userData.velocity);
+                heart.userData.velocity.y += 0.002;
+                heart.userData.life -= 0.02;
+                heart.material.opacity = heart.userData.life;
+                heart.scale.setScalar(heart.userData.life);
+                if (heart.userData.life <= 0) {
+                    scene.remove(heart);
+                    heartParticles.splice(i, 1);
+                }
+            }
+
+
+            // 星星逻辑
+
+            if (gestureState === 'explode') {
+                star.position.y += 0.3;
+                star.scale.multiplyScalar(0.95);
+            } else if (gestureState === 'reconstruct') {
+                star.position.y += (10 - star.position.y) * 0.15;
+                star.scale.set(1, 1, 1);
+            } else {
+                star.position.y = 10;
+                star.rotation.y += 0.05;
+            }
+
+            // V-Sign 逻辑已移除
+            // Updated animation logic
+            
+            // 更新烟花
+            for (let i = fireworks.length - 1; i >= 0; i--) {
+                const fw = fireworks[i];
+                const fpos = fw.geometry.attributes.position.array;
+                const fvel = fw.userData.vel;
+                for (let j = 0; j < fvel.length / 3; j++) {
+                    fpos[j * 3] += fvel[j * 3];
+                    fpos[j * 3 + 1] += fvel[j * 3 + 1];
+                    fpos[j * 3 + 2] += fvel[j * 3 + 2];
+                    fvel[j * 3 + 1] -= 0.003; 
+                }
+                fw.geometry.attributes.position.needsUpdate = true;
+                fw.material.opacity -= 0.015;
+                if (fw.material.opacity <= 0) {
+                    scene.remove(fw);
+                    fireworks.splice(i, 1);
+                }
+            }
+
+            // 装饰动画
+            if (ribbon) {
+                ribbon.rotation.y += 0.01;
+                ribbon.material.opacity = 0.3 + Math.sin(time * 2) * 0.1;
+            }
+            groundCircles.forEach((circle, i) => {
+                circle.scale.setScalar(1 + Math.sin(time + i) * 0.05);
+                circle.material.opacity = 0.05 + Math.sin(time * 1.5 + i) * 0.05;
+            });
+
+            renderer.render(scene, camera);
+        }
+
+
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- MediaPipe 手势识别 ---
+        const videoElement = document.getElementById('input-video');
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 0,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults(onResults);
+
+        function onResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                detectGesture(landmarks);
+            } else {
+                // 如果没有检测到手，但在爆散状态，则维持或缓慢恢复，这里简单处理为恢复 normal
+                if (gestureState !== 'explode') {
+                    gestureState = 'normal';
+                }
+            }
+        }
+
+
+        // --- 核心逻辑：手势识别 ---
+        function detectGesture(landmarks) {
+            const getDist = (p1, p2) => Math.sqrt((p1.x - p2.x)**2 + (p1.y - p2.y)**2);
+            
+            // 判定手指状态
+            const palmCenter = landmarks[0];
+            const isFingersClosed = [8, 12, 16, 20].map(idx => {
+                return getDist(landmarks[idx], palmCenter) < getDist(landmarks[idx-2], palmCenter);
+            });
+
+            const isFingersExtended = [8, 12, 16, 20].map(idx => {
+                return landmarks[idx].y < landmarks[idx-2].y - 0.05;
+            });
+
+            const isPinching = getDist(landmarks[4], landmarks[8]) < 0.06;
+
+            // 1. 优先判定：双指捏合 (Pinch)
+            if (isPinching) {
+                if (!activePhoto && pinchCooldown === 0) {
+                    const validPhotos = photoMeshes.filter(m => m !== null);
+                    if (validPhotos.length > 0) {
+                        activePhoto = validPhotos[Math.floor(Math.random() * validPhotos.length)];
+                        spawnHearts(activePhoto.position);
+                        pinchCooldown = 60;
+                    }
+                }
+                // 捏合时强制切换回 normal 逻辑（除非是 activePhoto），确保其他照片不会继续飞走
+                if (gestureState === 'explode') gestureState = 'normal';
+            } 
+            // 2. 张开手 (Open Hand): 爆散
+            else if (isFingersExtended.every(v => v === true)) {
+                gestureState = 'explode';
+                activePhoto = null;
+            } 
+            // 3. 握拳 (Fist): 重组
+            else if (isFingersClosed.every(v => v === true)) {
+                gestureState = 'reconstruct';
+                activePhoto = null;
+            }
+            // 4. 默认状态：恢复
+            else {
+                gestureState = 'normal';
+                activePhoto = null;
+            }
+        }
+
+
+        // --- 魔法爱心粒子 ---
+        function spawnHearts(pos) {
+            for (let i = 0; i < 15; i++) {
+                const geometry = new THREE.PlaneGeometry(0.3, 0.3);
+                const material = new THREE.MeshBasicMaterial({
+                    color: 0xff4d4d,
+                    transparent: true,
+                    opacity: 1,
+                    depthWrite: false,
+                    blending: THREE.AdditiveBlending,
+                    map: createCircleTexture() // 使用现有的圆形纹理
+                });
+                const heart = new THREE.Mesh(geometry, material);
+                heart.position.copy(pos);
+                heart.userData = {
+                    velocity: new THREE.Vector3(
+                        (Math.random() - 0.5) * 0.15,
+                        (Math.random() - 0.5) * 0.15,
+                        (Math.random() - 0.5) * 0.15
+                    ),
+                    life: 1.0
+                };
+                scene.add(heart);
+                heartParticles.push(heart);
+            }
+        }
+
+
+
+
+        const cameraMp = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 640,
+            height: 480
+        });
+        cameraMp.start();
+
+        // 启动 Three.js
+        initScene();
+        console.log("Magic initialized!");
+
+
+    </script>
+</body>
+</html>
